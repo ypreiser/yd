@@ -78,6 +78,7 @@ pub fn download_args(
     ffmpeg_location: &str,
     output_template: &str,
     url: &str,
+    js_runtime: Option<&str>,
 ) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
 
@@ -88,6 +89,16 @@ pub fn download_args(
     // Cookies from a signed-in session, when configured — this is what gets
     // past "Sign in to confirm you're not a bot".
     args.extend(cookie_args(config));
+
+    // Cookies push YouTube onto the web/tv player clients, which require solving
+    // a JS signature challenge. yt-dlp only auto-enables deno; without a runtime
+    // the challenge fails with "The page needs to be reloaded". Hand it whatever
+    // runtime the caller found on PATH (node/deno/bun) so the cookie path works.
+    if let Some(rt) = js_runtime {
+        args.push("--js-runtimes".to_string());
+        args.push(rt.to_string());
+    }
+
     args.extend(PACING_ARGS.iter().map(|a| a.to_string()));
 
     args.extend(
@@ -198,6 +209,7 @@ mod tests {
             "/ffmpeg",
             "/music/%(title)s.%(ext)s",
             "https://youtu.be/abc",
+            None,
         );
         assert_eq!(args.last().unwrap(), "https://youtu.be/abc");
     }
@@ -209,6 +221,7 @@ mod tests {
             "/ffmpeg",
             "/o",
             "https://youtu.be/a",
+            None,
         );
         assert!(args.iter().any(|a| a == "--no-playlist"));
     }
@@ -217,7 +230,7 @@ mod tests {
     fn download_args_use_the_configured_format() {
         let mut cfg = config("none", "", "");
         cfg.audio_format = "flac".to_string();
-        let args = download_args(&cfg, "/ffmpeg", "/o", "https://youtu.be/a");
+        let args = download_args(&cfg, "/ffmpeg", "/o", "https://youtu.be/a", None);
         let idx = args.iter().position(|a| a == "--recode-video").unwrap();
         assert_eq!(args[idx + 1], "flac");
     }
@@ -225,12 +238,12 @@ mod tests {
     #[test]
     fn download_args_include_thumbnail_flag_only_when_enabled() {
         let mut cfg = config("none", "", "");
-        assert!(!download_args(&cfg, "/f", "/o", "u")
+        assert!(!download_args(&cfg, "/f", "/o", "u", None)
             .iter()
             .any(|a| a == "--embed-thumbnail"));
 
         cfg.embed_thumbnail = true;
-        assert!(download_args(&cfg, "/f", "/o", "u")
+        assert!(download_args(&cfg, "/f", "/o", "u", None)
             .iter()
             .any(|a| a == "--embed-thumbnail"));
     }
@@ -242,6 +255,7 @@ mod tests {
             "/f",
             "/o",
             "https://youtu.be/a",
+            None,
         );
         let idx = args
             .iter()
@@ -252,8 +266,42 @@ mod tests {
 
     #[test]
     fn download_args_are_paced() {
-        let args = download_args(&config("none", "", ""), "/f", "/o", "https://youtu.be/a");
+        let args = download_args(
+            &config("none", "", ""),
+            "/f",
+            "/o",
+            "https://youtu.be/a",
+            None,
+        );
         assert!(args.iter().any(|a| a == "--sleep-requests"));
         assert!(args.iter().any(|a| a == "--retries"));
+    }
+
+    #[test]
+    fn download_args_pass_js_runtime_when_available() {
+        let args = download_args(
+            &config("browser", "firefox", ""),
+            "/f",
+            "/o",
+            "https://youtu.be/a",
+            Some("node"),
+        );
+        let idx = args
+            .iter()
+            .position(|a| a == "--js-runtimes")
+            .expect("js runtime flag");
+        assert_eq!(args[idx + 1], "node");
+    }
+
+    #[test]
+    fn download_args_omit_js_runtime_when_none_found() {
+        let args = download_args(
+            &config("none", "", ""),
+            "/f",
+            "/o",
+            "https://youtu.be/a",
+            None,
+        );
+        assert!(!args.iter().any(|a| a == "--js-runtimes"));
     }
 }

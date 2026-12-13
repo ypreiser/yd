@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p src-tauri/binaries
-          for bin in yt-dlp ffmpeg ffprobe; do
+          for bin in yt-dlp ffmpeg ffprobe deno; do
             : > "src-tauri/binaries/${bin}-x86_64-pc-windows-msvc.exe"
           done
 

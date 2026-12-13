@@ -67,6 +67,22 @@ jobs:
           cp ffmpeg_tmp/ffmpeg-*-essentials_build/bin/ffprobe.exe \
             src-tauri/binaries/ffprobe-x86_64-pc-windows-msvc.exe
           rm -rf ffmpeg.zip ffmpeg_tmp
+          # deno — yt-dlp's JS runtime for solving YouTube's signature challenge
+          curl -L -o deno.zip \
+            https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip
+          curl -L -o deno.zip.sha256sum \
+            https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip.sha256sum
+          expected_deno=$(cat deno.zip.sha256sum | awk '{print $1}')
+          actual_deno=$(sha256sum deno.zip | awk '{print $1}')
+          if [ "$expected_deno" != "$actual_deno" ]; then
+            echo "::error::deno checksum mismatch: expected=$expected_deno actual=$actual_deno"
+            exit 1
+          fi
+          echo "deno checksum verified: $actual_deno"
+          rm deno.zip.sha256sum
+          7z x deno.zip -odeno_tmp -y
+          cp deno_tmp/deno.exe src-tauri/binaries/deno-x86_64-pc-windows-msvc.exe
+          rm -rf deno.zip deno_tmp
           ls -la src-tauri/binaries/
 
       - run: npm install

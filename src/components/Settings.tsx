@@ -19,7 +19,6 @@ import { useT } from "../lib/i18n";
 import { getVersion } from "@tauri-apps/api/app";
 
 interface SettingsProps {
-  onClose: () => void;
   onConfigSaved: (config: AppConfig) => void;
   /** Scroll to and highlight a section — used when opened from an error. */
   focusSection?: "cookies" | null;
@@ -84,15 +83,15 @@ function Section({
 }
 
 export default function Settings({
-  onClose,
   onConfigSaved,
   focusSection = null,
 }: SettingsProps) {
   const t = useT();
   const cookiesRef = useRef<HTMLDivElement>(null);
   const [config, setLocalConfig] = useState<AppConfig | null>(null);
-  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Skip the initial load so we don't re-save what getConfig just handed us.
+  const loaded = useRef(false);
   const [appVersion, setAppVersion] = useState("");
   const [ytdlpVer, setYtdlpVer] = useState("");
   const [ytdlpLatest, setYtdlpLatest] = useState("");
@@ -120,6 +119,26 @@ export default function Settings({
       })
       .catch(() => {});
   }, []);
+
+  // Save on change: apply theme/language live, then persist (debounced, because
+  // set_config validates and would reject a half-typed path on every keystroke).
+  useEffect(() => {
+    if (!config) return;
+    if (!loaded.current) {
+      loaded.current = true;
+      return;
+    }
+    onConfigSaved(config);
+    const id = setTimeout(async () => {
+      try {
+        await setConfig(config);
+        setSaveError(null);
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : String(err));
+      }
+    }, 400);
+    return () => clearTimeout(id);
+  }, [config, onConfigSaved]);
 
   // The cookie source has to be saved before yt-dlp can be asked to use it.
   async function handleTestCookies() {
@@ -209,24 +228,6 @@ export default function Settings({
           ? "firefox"
           : config.cookies_browser,
     });
-  }
-
-  async function handleSave() {
-    if (!config) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      await setConfig(config);
-    } catch (err) {
-      // Backend validation rejected something (e.g. a cookies file that is
-      // missing or not an absolute path) — keep the dialog open and say so.
-      setSaveError(err instanceof Error ? err.message : String(err));
-      setSaving(false);
-      return;
-    }
-    setSaving(false);
-    onConfigSaved(config);
-    onClose();
   }
 
   if (!config) return null;
@@ -734,27 +735,12 @@ export default function Settings({
           )}
         </Section>
 
-        {/* Actions */}
+        {/* Changes save automatically; only surface a rejected save. */}
         {saveError && (
-          <p className="text-sm text-red-500" role="alert">
+          <p className="text-sm text-red-500 pb-4" role="alert">
             {t.settingsSaveError}: {saveError}
           </p>
         )}
-        <div className="flex gap-2 justify-end pt-2 pb-4">
-          <button
-            onClick={onClose}
-            className="rounded-lg border border-zinc-300 dark:border-zinc-700 px-4 py-2 text-sm text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.97] transition-all"
-          >
-            {t.cancel}
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 active:scale-[0.97] disabled:opacity-40 transition-all"
-          >
-            {t.save}
-          </button>
-        </div>
       </div>
     </div>
   );

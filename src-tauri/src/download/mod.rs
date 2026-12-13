@@ -91,6 +91,52 @@ fn ytdlp_path(app: &tauri::AppHandle) -> PathBuf {
     }
 }
 
+/// The `--js-runtimes` value yt-dlp should use, or None when no runtime exists.
+///
+/// yt-dlp needs a runtime to solve YouTube's signature challenge — the cookie
+/// path forces the web/tv client, which fails with "The page needs to be
+/// reloaded" otherwise. We bundle deno as a sidecar (yt-dlp's default runtime),
+/// so prefer it via an explicit `deno:<path>` since a sidecar is not on PATH.
+/// Fall back to a PATH-installed deno/node/bun (handy in dev, or if the sidecar
+/// is missing), and to None so the caller omits the flag entirely.
+fn js_runtime() -> Option<String> {
+    if let Some(deno) = bundled_deno() {
+        return Some(format!("deno:{}", deno.to_string_lossy()));
+    }
+    let finder = if cfg!(windows) { "where" } else { "which" };
+    for rt in ["deno", "node", "bun"] {
+        let mut cmd = std::process::Command::new(finder);
+        cmd.arg(rt);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        if let Ok(output) = cmd.output() {
+            if output.status.success() && !output.stdout.is_empty() {
+                return Some(rt.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Path to the deno sidecar shipped next to the app binary, if present.
+/// Mirrors the yt-dlp/ffmpeg lookup: target-triple name in dev, plain in prod.
+fn bundled_deno() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let candidates = if cfg!(windows) {
+        vec![
+            dir.join("deno-x86_64-pc-windows-msvc.exe"),
+            dir.join("deno.exe"),
+        ]
+    } else {
+        vec![dir.join("deno")]
+    };
+    candidates.into_iter().find(|p| p.exists())
+}
+
 fn ffmpeg_location() -> String {
     let exe = std::env::current_exe().expect("no exe path");
     let exe_dir = exe.parent().expect("no parent dir");
@@ -931,6 +977,7 @@ pub async fn download(app: tauri::AppHandle, url: String) -> Result<String, Stri
                 &ffmpeg_path,
                 &output_template,
                 &url_clone,
+                js_runtime().as_deref(),
             ))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
