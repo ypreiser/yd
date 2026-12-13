@@ -1064,14 +1064,14 @@ pub async fn download(app: tauri::AppHandle, url: String) -> Result<String, Stri
                             let sanitized = sanitize_windows_filename(t);
                             file_path = Some(
                                 PathBuf::from(&config.download_dir)
-                                    .join(format!("{}.{}", sanitized, &config.audio_format)),
+                                    .join(format!("{}.{}", sanitized, config.audio_format)),
                             );
                         }
                         // Fallback: prefix search for encoding edge cases (e.g. é lost in pipe)
                         if file_path.as_ref().map(|p| !p.exists()).unwrap_or(true) {
                             let sanitized = sanitize_windows_filename(t);
                             let prefix: String = sanitized.chars().take(20).collect();
-                            let ext_suffix = format!(".{}", &config.audio_format);
+                            let ext_suffix = format!(".{}", config.audio_format);
                             if let Ok(entries) = std::fs::read_dir(&config.download_dir) {
                                 for entry in entries.filter_map(|e| e.ok()) {
                                     let name = entry.file_name().to_string_lossy().to_string();
