@@ -1,0 +1,4 @@
+# Byte-exact signed fixtures: a detached PGP signature is over exact bytes, so
+# any line-ending conversion (autocrlf on Windows) breaks signature::tests.
+src-tauri/fixtures/SHA2-256SUMS      -text
+src-tauri/fixtures/SHA2-256SUMS.sig  -text

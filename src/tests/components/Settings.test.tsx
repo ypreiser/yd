@@ -10,17 +10,12 @@ import { DEFAULT_CONFIG } from "../setup";
 const t = getTranslations("en");
 
 function renderSettings(
-  onClose = vi.fn(),
   onConfigSaved = vi.fn(),
   focusSection: "cookies" | null = null
 ) {
   return render(
     <I18nContext.Provider value={t}>
-      <Settings
-        onClose={onClose}
-        onConfigSaved={onConfigSaved}
-        focusSection={focusSection}
-      />
+      <Settings onConfigSaved={onConfigSaved} focusSection={focusSection} />
     </I18nContext.Provider>
   );
 }
@@ -97,33 +92,48 @@ describe("Settings", () => {
     });
   });
 
-  it("calls setConfig and onConfigSaved when Save clicked", async () => {
+  it("saves and applies on change, without a Save button", async () => {
     const setConfigSpy = vi.spyOn(tauriLib, "setConfig").mockResolvedValue(undefined);
     const onConfigSaved = vi.fn();
-    renderSettings(vi.fn(), onConfigSaved);
+    renderSettings(onConfigSaved);
+
+    await waitFor(() => screen.getByRole("button", { name: t.themeLight }));
+    fireEvent.click(screen.getByRole("button", { name: t.themeLight }));
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: t.save })).toBeInTheDocument();
+      expect(onConfigSaved).toHaveBeenCalledWith(
+        expect.objectContaining({ theme: "light" })
+      );
+      expect(setConfigSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ theme: "light" })
+      );
     });
 
-    fireEvent.click(screen.getByRole("button", { name: t.save }));
-
-    await waitFor(() => {
-      expect(setConfigSpy).toHaveBeenCalled();
-      expect(onConfigSaved).toHaveBeenCalled();
-    });
+    expect(screen.queryByRole("button", { name: t.save })).not.toBeInTheDocument();
   });
 
-  it("calls onClose when Cancel clicked", async () => {
-    const onClose = vi.fn();
-    renderSettings(onClose);
+  it("saves a pending change when closed before the debounce fires", async () => {
+    const setConfigSpy = vi.spyOn(tauriLib, "setConfig").mockResolvedValue(undefined);
+    const { unmount } = renderSettings();
 
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: t.cancel })).toBeInTheDocument();
-    });
+    fireEvent.click(await screen.findByRole("button", { name: t.themeLight }));
+    expect(setConfigSpy).not.toHaveBeenCalled();
+    unmount();
 
-    fireEvent.click(screen.getByRole("button", { name: t.cancel }));
-    expect(onClose).toHaveBeenCalled();
+    expect(setConfigSpy).toHaveBeenCalledTimes(1);
+    expect(setConfigSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ theme: "light" })
+    );
+  });
+
+  it("does not save on close when nothing is pending", async () => {
+    const setConfigSpy = vi.spyOn(tauriLib, "setConfig").mockResolvedValue(undefined);
+    const { unmount } = renderSettings();
+
+    await screen.findByRole("button", { name: t.themeLight });
+    unmount();
+
+    expect(setConfigSpy).not.toHaveBeenCalled();
   });
 
   it("updates download dir field when user types", async () => {
@@ -150,11 +160,9 @@ describe("Settings", () => {
     renderSettings();
     await waitFor(() => screen.getByRole("button", { name: t.themeLight }));
 
-    fireEvent.click(screen.getByRole("button", { name: t.themeLight }));
-
     // After clicking Light, the save should be called with theme: "light"
     const setConfigSpy = vi.spyOn(tauriLib, "setConfig").mockResolvedValue(undefined);
-    fireEvent.click(screen.getByRole("button", { name: t.save }));
+    fireEvent.click(screen.getByRole("button", { name: t.themeLight }));
 
     await waitFor(() => {
       expect(setConfigSpy).toHaveBeenCalledWith(
@@ -169,7 +177,6 @@ describe("Settings", () => {
 
     await waitFor(() => screen.getByRole("button", { name: "עברית" }));
     fireEvent.click(screen.getByRole("button", { name: "עברית" }));
-    fireEvent.click(screen.getByRole("button", { name: t.save }));
 
     await waitFor(() => {
       expect(setConfigSpy).toHaveBeenCalledWith(
@@ -270,10 +277,9 @@ describe("Settings", () => {
     await waitFor(() => screen.getByRole("button", { name: t.embedTitle }));
 
     fireEvent.click(screen.getByRole("button", { name: t.embedTitle }));
-    fireEvent.click(screen.getByRole("button", { name: t.save }));
 
     await waitFor(() => {
-      const savedConfig = setConfigSpy.mock.calls[0][0] as AppConfig;
+      const savedConfig = setConfigSpy.mock.calls.at(-1)![0] as AppConfig;
       expect(savedConfig.embed_title).toBe(true);
     });
   });
@@ -310,10 +316,9 @@ describe("Settings", () => {
       expect(select.value).toBe("firefox");
 
       await userEvent.selectOptions(select, "chrome");
-      fireEvent.click(screen.getByRole("button", { name: t.save }));
 
       await waitFor(() => {
-        const saved = setConfigSpy.mock.calls[0][0] as AppConfig;
+        const saved = setConfigSpy.mock.calls.at(-1)![0] as AppConfig;
         expect(saved.cookies_mode).toBe("browser");
         expect(saved.cookies_browser).toBe("chrome");
       });
@@ -328,10 +333,9 @@ describe("Settings", () => {
 
       const input = (await screen.findByLabelText(t.cookiesFile)) as HTMLInputElement;
       fireEvent.change(input, { target: { value: "C:\\cookies.txt" } });
-      fireEvent.click(screen.getByRole("button", { name: t.save }));
 
       await waitFor(() => {
-        const saved = setConfigSpy.mock.calls[0][0] as AppConfig;
+        const saved = setConfigSpy.mock.calls.at(-1)![0] as AppConfig;
         expect(saved.cookies_mode).toBe("file");
         expect(saved.cookies_file).toBe("C:\\cookies.txt");
       });
@@ -347,23 +351,16 @@ describe("Settings", () => {
       expect(await screen.findByText(t.cookiesWarning)).toBeInTheDocument();
     });
 
-    it("keeps the dialog open and shows the reason when saving is rejected", async () => {
+    it("surfaces the reason when an auto-save is rejected", async () => {
       vi.spyOn(tauriLib, "setConfig").mockRejectedValue("Cookies file does not exist");
-      const onClose = vi.fn();
-      const onConfigSaved = vi.fn();
-      renderSettings(onClose, onConfigSaved);
+      renderSettings();
 
-      await waitFor(() => screen.getByRole("button", { name: t.save }));
-      fireEvent.click(screen.getByRole("button", { name: t.save }));
+      await waitFor(() => screen.getByRole("button", { name: t.themeLight }));
+      fireEvent.click(screen.getByRole("button", { name: t.themeLight }));
 
       const alert = await screen.findByRole("alert");
       expect(alert).toHaveTextContent(t.settingsSaveError);
       expect(alert).toHaveTextContent("Cookies file does not exist");
-      expect(onClose).not.toHaveBeenCalled();
-      expect(onConfigSaved).not.toHaveBeenCalled();
-
-      // Save stays usable for a retry
-      expect(screen.getByRole("button", { name: t.save })).not.toBeDisabled();
     });
   });
 
@@ -469,7 +466,7 @@ describe("Settings", () => {
 
   describe("opened from an auth error", () => {
     it("expands the cookie instructions when focused on cookies", async () => {
-      renderSettings(vi.fn(), vi.fn(), "cookies");
+      renderSettings(vi.fn(), "cookies");
 
       const details = (await screen.findByText(t.cookiesHowTo)).closest("details");
       expect(details).toHaveAttribute("open");
@@ -486,7 +483,7 @@ describe("Settings", () => {
       const scrollIntoView = vi.fn();
       Element.prototype.scrollIntoView = scrollIntoView;
 
-      renderSettings(vi.fn(), vi.fn(), "cookies");
+      renderSettings(vi.fn(), "cookies");
 
       await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
     });
