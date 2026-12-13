@@ -92,6 +92,8 @@ export default function Settings({
   const [saveError, setSaveError] = useState<string | null>(null);
   // Skip the initial load so we don't re-save what getConfig just handed us.
   const loaded = useRef(false);
+  // Change still waiting on the debounce, so closing can flush it.
+  const pendingSave = useRef<AppConfig | null>(null);
   const [appVersion, setAppVersion] = useState("");
   const [ytdlpVer, setYtdlpVer] = useState("");
   const [ytdlpLatest, setYtdlpLatest] = useState("");
@@ -129,7 +131,9 @@ export default function Settings({
       return;
     }
     onConfigSaved(config);
+    pendingSave.current = config;
     const id = setTimeout(async () => {
+      pendingSave.current = null;
       try {
         await setConfig(config);
         setSaveError(null);
@@ -139,6 +143,16 @@ export default function Settings({
     }, 400);
     return () => clearTimeout(id);
   }, [config, onConfigSaved]);
+
+  // Closing inside the debounce window must not drop the last change.
+  useEffect(
+    () => () => {
+      // Already closed, so there is nowhere left to show a rejection.
+      if (pendingSave.current) setConfig(pendingSave.current).catch(() => {});
+      pendingSave.current = null;
+    },
+    [],
+  );
 
   // The cookie source has to be saved before yt-dlp can be asked to use it.
   async function handleTestCookies() {

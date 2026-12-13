@@ -112,6 +112,30 @@ describe("Settings", () => {
     expect(screen.queryByRole("button", { name: t.save })).not.toBeInTheDocument();
   });
 
+  it("saves a pending change when closed before the debounce fires", async () => {
+    const setConfigSpy = vi.spyOn(tauriLib, "setConfig").mockResolvedValue(undefined);
+    const { unmount } = renderSettings();
+
+    fireEvent.click(await screen.findByRole("button", { name: t.themeLight }));
+    expect(setConfigSpy).not.toHaveBeenCalled();
+    unmount();
+
+    expect(setConfigSpy).toHaveBeenCalledTimes(1);
+    expect(setConfigSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ theme: "light" })
+    );
+  });
+
+  it("does not save on close when nothing is pending", async () => {
+    const setConfigSpy = vi.spyOn(tauriLib, "setConfig").mockResolvedValue(undefined);
+    const { unmount } = renderSettings();
+
+    await screen.findByRole("button", { name: t.themeLight });
+    unmount();
+
+    expect(setConfigSpy).not.toHaveBeenCalled();
+  });
+
   it("updates download dir field when user types", async () => {
     renderSettings();
     await waitFor(() => screen.getByLabelText(t.downloadDir));
